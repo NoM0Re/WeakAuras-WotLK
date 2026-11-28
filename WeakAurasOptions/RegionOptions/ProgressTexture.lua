@@ -178,8 +178,7 @@ local function createOptions(id, data)
       control = "WeakAurasSpinBox",
       width = WeakAuras.normalWidth,
       order = 42,
-      name = OptionsPrivate.SetOptionTextDisabled(L["Start Angle"], false),
-      desc = OptionsPrivate.AddCompatibilityNote(nil, false, L["|cFFff0000Note:|r Start Angle does not work as expected on WotLK 3.3.5a due to client limitations. Use End Angle together with Texture Rotation to achieve a similar effect."]),
+      name = L["Start Angle"],
       min = 0,
       max = 360,
       bigStep = 1,
@@ -384,8 +383,9 @@ local function createThumbnail()
 
   borderframe.background = OptionsPrivate.Private.LinearProgressTextureBase.create(region, "BACKGROUND", 0)
   borderframe.foreground = OptionsPrivate.Private.LinearProgressTextureBase.create(region, "ARTWORK", 0)
-  borderframe.backgroundSpinner = OptionsPrivate.Private.CircularProgressTextureBase.create(region, "BACKGROUND", 1)
-  borderframe.foregroundSpinner = OptionsPrivate.Private.CircularProgressTextureBase.create(region, "ARTWORK", 1)
+  region.spinnerGroup = OptionsPrivate.Private.CircularProgressTextureBase.createGroup(region)
+  borderframe.backgroundSpinner = OptionsPrivate.Private.CircularProgressTextureBase.create(region, "BACKGROUND", 1, region.spinnerGroup)
+  borderframe.foregroundSpinner = OptionsPrivate.Private.CircularProgressTextureBase.create(region, "ARTWORK", 1, region.spinnerGroup)
 
   return borderframe;
 end
@@ -512,19 +512,8 @@ local function modifyThumbnail(parent, borderframe, data, fullModify, size)
       endAngle = endAngle + 360;
     end
 
-    backgroundSpinner:SetWidth(30)
-    backgroundSpinner:SetHeight(30)
-    foregroundSpinner:SetWidth(30)
-    foregroundSpinner:SetHeight(30)
-    backgroundSpinner:SetClockwise(clockwise);
-    foregroundSpinner:SetClockwise(clockwise);
-    if (clockwise) then
-      backgroundSpinner:SetProgress(startAngle, endAngle);
-      foregroundSpinner:SetProgress(startAngle, endAngle);
-    else
-      backgroundSpinner:SetProgress(startAngle, endAngle, 1);
-      foregroundSpinner:SetProgress(startAngle, endAngle, 1);
-    end
+    backgroundSpinner:SetProgress(startAngle, endAngle);
+    foregroundSpinner:SetProgress(startAngle, endAngle);
 
     function region:SetValue(progress)
       region.progress = progress;
@@ -537,12 +526,12 @@ local function modifyThumbnail(parent, borderframe, data, fullModify, size)
         progress = 1;
       end
 
-      local pAngle = (endAngle - startAngle) * progress + startAngle;
-
       if (clockwise) then
+        local pAngle = (endAngle - startAngle) * progress + startAngle;
         foregroundSpinner:SetProgress(startAngle, pAngle);
       else
-        foregroundSpinner:SetProgress(startAngle, endAngle, progress);
+        local pAngle = endAngle - (endAngle - startAngle) * progress;
+        foregroundSpinner:SetProgress(pAngle, endAngle);
       end
     end
   end
@@ -638,7 +627,7 @@ local templates = {
       xOffset = 0,
       yOffset = 150,
       mirror = true,
-      foregroundTexture = "Textures\\SpellActivationOverlays\\Backlash", -- "460830"
+      foregroundTexture = "Interface\\AddOns\\WeakAuras\\Media\\SpellActivationOverlays\\backlash", -- "460830"
       orientation = "HORIZONTAL",
       inverse = true,
     },

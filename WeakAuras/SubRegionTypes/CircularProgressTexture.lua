@@ -167,6 +167,9 @@ local funcs = {
   end,
   --- @type fun(self: CircularProgressSubElement, startAngle: number, endAngle: number)
   SetAngles = function(self, startAngle, endAngle)
+    if endAngle < startAngle then
+      endAngle = startAngle + (360 - (startAngle - endAngle) % 360)
+    end
     self.startAngle = startAngle
     self.endAngle = endAngle
   end,
@@ -179,11 +182,11 @@ local funcs = {
   --- @type fun(self: CircularProgressSubElement, progress: number): number, number
   ProgressToAnglesAntiClockwise = function(self, progress)
     progress = Clamp(progress, 0, 1)
-    return self.startAngle, self.endAngle, progress
+    local pAngle = self.endAngle - (self.endAngle - self.startAngle) * progress
+    return pAngle, self.endAngle
   end,
   --- @type fun(self: CircularProgressSubElement, b: boolean)
   SetClockwise = function(self, b)
-    self.circularTexture:SetClockwise(b)
     if b then
       self.ProgressToAngles = self.ProgressToAnglesClockwise
     else
@@ -206,10 +209,13 @@ local funcs = {
         self.lastProgress = Clamp(progress, 0, 1)
         self.circularTexture:SetProgress(self:ProgressToAngles(progress))
       elseif progressData.progressType == "timed" then
-        local remaining = progressData.paused and progressData.remaining or progressData.expirationTime - GetTime()
-        local progress = remaining / progressData.duration
-        if self.inverse then
-          progress = 1 - progress
+        local progress = 0
+        if progressData.duration ~= 0 then
+          local remaining = progressData.paused and (progressData.remaining or 0) or progressData.expirationTime - GetTime()
+          progress = remaining / progressData.duration
+          if self.inverse then
+            progress = 1 - progress
+          end
         end
         self.lastProgress = Clamp(progress, 0, 1)
         self.circularTexture:SetProgress(self:ProgressToAngles(progress))

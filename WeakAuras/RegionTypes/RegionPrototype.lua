@@ -167,7 +167,7 @@ local function SoundPlayHelper(self)
     return;
   end
 
-  if (WeakAuras.IsOptionsOpen() or Private.SquelchingActions(self.uid)) then
+  if (WeakAuras.IsOptionsOpen() or Private.SquelchingActions(self.uid) or WeakAuras.InLoadingScreen()) then
     Private.StopProfileSystem("sound");
     return;
   end
@@ -1178,10 +1178,9 @@ function Private.SetTextureOrAtlas(texture, path, wrapModeH, wrapModeV)
   -- wrapModeH and wrapModeV is not supported.
   local spellID = tonumber(path)
   if spellID then
-    return texture:SetTexture(select(3, GetSpellInfo(spellID)) or spellID)
-  else
-    return texture:SetTexture(path)
+    path = select(3, GetSpellInfo(spellID))
   end
+  return texture:SetTexture(path)
 end
 
 do

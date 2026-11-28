@@ -167,10 +167,13 @@ local funcs = {
         end
         self.linearTexture:SetValue(0, progress)
       elseif progressData.progressType == "timed" then
-        local remaining = progressData.paused and progressData.remaining or progressData.expirationTime - GetTime()
-        local progress = remaining / progressData.duration
-        if self.inverse then
-          progress = 1 - progress
+        local progress = 0
+        if progressData.duration ~= 0 then
+          local remaining = progressData.paused and (progressData.remaining or 0) or progressData.expirationTime - GetTime()
+          progress = remaining / progressData.duration
+          if self.inverse then
+            progress = 1 - progress
+          end
         end
         self.linearTexture:SetValue(0, progress)
       end

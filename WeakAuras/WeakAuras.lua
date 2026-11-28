@@ -301,6 +301,7 @@ local importing = false;
 -- squelches actions and sounds from auras. is used e.g. to prevent lots of actions/sounds from triggering
 -- on login or after closing the options dialog
 local squelch_actions = true;
+local inLoadingScreen = true;
 
 -- Load functions, keyed on id
 local loadFuncs = {};
@@ -1290,6 +1291,7 @@ loadedFrame:RegisterEvent("ADDON_LOADED");
 loadedFrame:RegisterEvent("PLAYER_LOGIN");
 loadedFrame:RegisterEvent("PLAYER_LOGOUT")
 loadedFrame:RegisterEvent("PLAYER_ENTERING_WORLD");
+loadedFrame:RegisterEvent("PLAYER_LEAVING_WORLD");
 local isInitialLogin
 loadedFrame:SetScript("OnEvent", function(self, event, ...)
   if(event == "ADDON_LOADED") then
@@ -1353,9 +1355,12 @@ loadedFrame:SetScript("OnEvent", function(self, event, ...)
     for id in pairs(db.displays) do
       Private.ClearAuraEnvironment(id)
     end
+  elseif event == "PLAYER_LEAVING_WORLD" then
+    inLoadingScreen = true
   else
     local callback
     if(event == "PLAYER_ENTERING_WORLD") then
+      inLoadingScreen = false
       -- Schedule events that need to be handled some time after login
       local now = GetTime()
       callback = function()
@@ -1435,6 +1440,10 @@ function Private.SquelchingActions(uid)
   end
 
   return false
+end
+
+function WeakAuras.InLoadingScreen()
+  return inLoadingScreen
 end
 
 function Private.PauseAllDynamicGroups()
@@ -5971,7 +5980,11 @@ function WeakAuras.SetModel(frame, unused, model_fileId, isUnit, isDisplayInfo)
   local x, y, z = frame:GetPosition()
   frame:SetPosition(0, 0, 0)
   if isDisplayInfo then
-    pcall(frame.SetDisplayInfo, frame, model_fileId)
+    if frame.SetDisplayInfo then
+      pcall(frame.SetDisplayInfo, frame, tonumber(model_fileId))
+    else
+      frame:ClearModel()
+    end
   elseif isUnit then
     pcall(frame.SetUnit, frame, model_fileId)
   else

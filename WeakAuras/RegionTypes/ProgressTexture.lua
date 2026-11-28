@@ -222,7 +222,8 @@ local CircularSetValueFunctions = {
     if (progress > 1) then
       progress = 1;
     end
-    self.foregroundSpinner:SetProgress(startAngle, endAngle, progress);
+    local pAngle = endAngle - (endAngle - startAngle) * progress;
+    self.foregroundSpinner:SetProgress(pAngle, endAngle);
   end
 }
 
@@ -261,7 +262,7 @@ end
 
 local function ensureExtraSpinners(region, count)
   for i = #region.extraSpinners + 1, count do
-    local extraSpinner = Private.CircularProgressTextureBase.create(region, "OVERLAY", min(i, 7))
+    local extraSpinner = Private.CircularProgressTextureBase.create(region, "OVERLAY", min(i, 7), region.spinnerGroup)
     Private.CircularProgressTextureBase.modify(extraSpinner, {
       crop_x = region.crop_x,
       crop_y = region.crop_y,
@@ -278,7 +279,6 @@ local function ensureExtraSpinners(region, count)
 
     extraSpinner:SetMirrorHV(region.mirror_h, region.mirror_v)
     extraSpinner:SetScale(region.scalex, region.scaley)
-    extraSpinner:SetClockwise(region.orientation == "CLOCKWISE")
 
     region.extraSpinners[i] = extraSpinner
   end
@@ -305,7 +305,7 @@ local function convertToProgress(rprogress, additionalProgress, adjustMin, total
     end
     local width = additionalProgress.width or 0;
     local offset = additionalProgress.offset or 0;
-    if (width ~= 0) then
+    if (width ~= 0 and totalWidth ~= 0) then
       if (forwardDirection) then
         startProgress = rprogress + offset / totalWidth ;
         endProgress = rprogress + (offset + width) / totalWidth;
@@ -410,10 +410,16 @@ local function ApplyAdditionalProgressCircular(self, additionalProgress, min, ma
         extraSpinner:SetProgress(pAngleStart, pAngleEnd)
       end
     end
-
+    hideExtraTextures(self.extraSpinners, #additionalProgress + 1)
   else
     hideExtraTextures(self.extraSpinners, 1);
   end
+end
+
+local function clampMinimumProgress(self, progress)
+  -- The WotLK circular renderer can show the starting ray even at 0.01%.
+  local minimum = self.circular and 0 or 0.0001
+  return progress > minimum and progress or minimum
 end
 
 local function FrameTick(self)
@@ -431,7 +437,7 @@ local function FrameTick(self)
     end
   end
 
-  progress = progress > 0.0001 and progress or 0.0001;
+  progress = clampMinimumProgress(self, progress);
 
   if (self.useSmoothProgress) then
     self.smoothProgress:SetSmoothedValue(progress);
@@ -468,13 +474,8 @@ local funcs = {
       for i = 1, #self.extraTextures do
         self.extraTextures[i]:Hide()
       end
-      local clockwise = self.orientation == "CLOCKWISE"
-      self.foregroundSpinner:SetClockwise(clockwise)
-      self.backgroundSpinner:SetClockwise(clockwise)
-      for _, extraSpinner in ipairs(self.extraSpinners) do
-        extraSpinner:SetClockwise(clockwise)
-      end
-      self.backgroundSpinner:SetProgress(self.startAngle, self.endAngle)
+      self.foregroundSpinner:UpdateTextures()
+      self.backgroundSpinner:UpdateTextures()
       self.SetValueOnTexture = CircularSetValueFunctions[self.orientation]
       self.ApplyAdditionalProgress = ApplyAdditionalProgressCircular
     else
@@ -598,7 +599,7 @@ local funcs = {
       end
     end
 
-    progress = progress > 0.0001 and progress or 0.0001;
+    progress = clampMinimumProgress(self, progress);
     if (self.useSmoothProgress) then
       self.smoothProgress:SetSmoothedValue(progress);
     else
@@ -623,7 +624,7 @@ local funcs = {
         progress = 1 - progress;
       end
     end
-    progress = progress > 0.0001 and progress or 0.0001;
+    progress = clampMinimumProgress(self, progress);
     if self.useSmoothProgress then
       self.smoothProgress:SetSmoothedValue(progress);
     else
@@ -719,7 +720,7 @@ local funcs = {
     end
     self.inverseDirection = inverse
     local progress = 1 - self.progress;
-    progress = progress > 0.0001 and progress or 0.0001;
+    progress = clampMinimumProgress(self, progress);
     self:SetValueOnTexture(progress)
     self:ReapplyAdditionalProgress()
   end,
@@ -748,8 +749,9 @@ local function create(parent)
   local foreground = Private.LinearProgressTextureBase.create(region, "ARTWORK", 0);
   region.foreground = foreground;
 
-  region.foregroundSpinner = Private.CircularProgressTextureBase.create(region, "ARTWORK", 1)
-  region.backgroundSpinner = Private.CircularProgressTextureBase.create(region, "BACKGROUND", 1)
+  region.spinnerGroup = Private.CircularProgressTextureBase.createGroup(region)
+  region.backgroundSpinner = Private.CircularProgressTextureBase.create(region, "BACKGROUND", 1, region.spinnerGroup)
+  region.foregroundSpinner = Private.CircularProgressTextureBase.create(region, "ARTWORK", 1, region.spinnerGroup)
 
   region.extraTextures = {};
   region.extraSpinners = {};

@@ -265,6 +265,7 @@ local anchorAlignment = {
 }
 
 local extraTextureWrapMode = "REPEAT";
+local Lerp = Private.Lerp
 
 -- Emulate blizzard statusbar with advanced features (more grow directions)
 local barPrototype = {
@@ -318,7 +319,7 @@ local barPrototype = {
     value = math.min(self.max, value);
 
     -- Alignment variables
-    local progress = (value - self.min) / (self.max - self.min);
+    local progress = self.max > self.min and (value - self.min) / (self.max - self.min) or 0;
 
     -- Create statusbar illusion
     if (self.horizontal) then
@@ -344,6 +345,10 @@ local barPrototype = {
     -- Crop texture
     local TLx_, TLy_, BLx_, BLy_, TRx_, TRy_, BRx_, BRy_ = self.GetTexCoord(0, progress);
     self.fg:SetTexCoord(TLx_, TLy_, BLx_, BLy_, TRx_, TRy_, BRx_, BRy_);
+    self.foregroundProgress = progress;
+    if self.foregroundGradient then
+      self:UpdateForegroundGradient();
+    end
 
     local sparkHidden = self.spark.sparkHidden;
     local sparkVisible = sparkHidden == "NEVER"
@@ -592,10 +597,25 @@ local barPrototype = {
 
   -- Set bar color
   ["SetForegroundColor"] = function(self, r, g, b, a)
+    self.foregroundGradient = nil;
     self.fg:SetVertexColor(r, g, b, a);
   end,
 
   ["SetForegroundGradient"] = function(self, orientation, r1, g1, b1, a1, r2, g2, b2, a2)
+    self.foregroundGradient = {orientation, r1, g1, b1, a1, r2, g2, b2, a2};
+    self:UpdateForegroundGradient();
+  end,
+
+  ["UpdateForegroundGradient"] = function(self)
+    local orientation, r1, g1, b1, a1, r2, g2, b2, a2 = unpack(self.foregroundGradient);
+    local progress = self.foregroundProgress or 1;
+    if (orientation == "HORIZONTAL") == self.horizontal then
+      if self.align1 == "TOPRIGHT" or self.align1 == "TOPLEFT" and not self.horizontal then
+        r1, g1, b1, a1 = Lerp(r2, r1, progress), Lerp(g2, g1, progress), Lerp(b2, b1, progress), Lerp(a2, a1, progress);
+      else
+        r2, g2, b2, a2 = Lerp(r1, r2, progress), Lerp(g1, g2, progress), Lerp(b1, b2, progress), Lerp(a1, a2, progress);
+      end
+    end
     self.fg:SetGradientAlpha(orientation, r1, g1, b1, a1, r2, g2, b2, a2)
   end,
 

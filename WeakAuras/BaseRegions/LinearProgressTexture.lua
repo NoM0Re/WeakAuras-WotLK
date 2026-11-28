@@ -68,21 +68,12 @@ local orientationToAnchorPoint = {
 local function ApplyGeometry(self, startProgress, endProgress)
   local scalex = self.scalex or 1
   local scaley = self.scaley or 1
-  local width = (self.renderWidth or self.width or 0) * scalex
-  local height = (self.renderHeight or self.height or 0) * scaley
+  local width = (self.width or 0) * scalex
+  local height = (self.height or 0) * scaley
   local offsetX = (self.offset or 0) * scalex
   local offsetY = (self.offset or 0) * scaley
 
   if width == 0 or height == 0 then
-    return
-  end
-
-  if self.compress then
-    local anchor = orientationToAnchorPoint[self.orientation]
-    self.texture:ClearAllPoints()
-    self.texture:SetPoint(anchor, self.parentFrame, anchor)
-    self.texture:SetWidth(math.max(width, 0.0001))
-    self.texture:SetHeight(math.max(height, 0.0001))
     return
   end
 
@@ -261,7 +252,6 @@ local funcs = {
       self.texture:ClearAllPoints()
       local anchor = orientationToAnchorPoint[orientation]
       self.texture:SetPoint(anchor, self.parentFrame, anchor)
-      self.horizontal = orientation == "HORIZONTAL" or orientation == "HORIZONTAL_INVERSE"
     else
       local offset = self.offset or 0
       self.texture:ClearAllPoints()
@@ -281,20 +271,12 @@ local funcs = {
     if (self.compress) then
       -- Somewhat questionable usage of parentFrame.progress
       local progress = self.parentFrame.progress or 1
-      local horScale = self.horizontal and progress or 1
-      local verScale = self.horizontal and 1 or progress
-      self.renderWidth = self.width * horScale
-      self.renderHeight = self.height * verScale
-
       if (progress > 0.1) then
         startProgress = startProgress / progress
         endProgress = endProgress / progress
       else
         startProgress, endProgress = 0, 0
       end
-    else
-      self.renderWidth = nil
-      self.renderHeight = nil
     end
     self.renderStartProgress = startProgress
     self.renderEndProgress = endProgress
@@ -349,7 +331,7 @@ local funcs = {
     local user_x = self.user_x
     local user_y = self.user_y
 
-    ApplyGeometry(self, startProgress, endProgress)
+    ApplyGeometry(self, self.startProgress, self.endProgress)
     self.coord:Transform(crop_x, crop_y, texRotation, mirror_h, mirror_v, user_x, user_y)
     self.coord:Apply()
   end,

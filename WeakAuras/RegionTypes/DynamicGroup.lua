@@ -1012,23 +1012,17 @@ local function createGrowFunc(data)
 end
 
 local function SafeGetPos(region, func)
-  local ok, value1, value2 = pcall(func, region)
+  local ok, value1, value2, value3, value4 = pcall(func, region)
   if ok then
-    return value1, value2
+    return value1, value2, value3, value4
   end
 end
 
 local function SafeGetRect(region)
-  local left, right, top, bottom = SafeGetPos(region, region.GetLeft), SafeGetPos(region, region.GetRight),
-                                   SafeGetPos(region, region.GetTop), SafeGetPos(region, region.GetBottom)
-  if not (left and right and top and bottom) then
-    -- Workaround for 3.3.5a: Querying the size can force WoW to calculate a missing frame rect
-    SafeGetPos(region, region.GetWidth)
-
-    left, right, top, bottom = SafeGetPos(region, region.GetLeft), SafeGetPos(region, region.GetRight),
-                               SafeGetPos(region, region.GetTop), SafeGetPos(region, region.GetBottom)
+  local left, bottom, width, height = SafeGetPos(region, region.GetRect)
+  if left and bottom and width and height then
+    return left, left + width, bottom + height, bottom
   end
-  return left, right, top, bottom
 end
 
 local function isDifferent(regionData, cache, events)
@@ -1558,7 +1552,7 @@ local function modify(parent, region, data)
   end
 
 
-  function region:Resize()
+  function region:Resize(isRetry)
     -- Resizes the dynamic group, for background and border purposes
     if not self:IsSuspended() then
       self.needToResize = false
@@ -1592,7 +1586,17 @@ local function modify(parent, region, data)
 
       if hasInvalidRect then
         self.needToResize = true
-      elseif numVisible > 0 then
+        if not isRetry and not self.resizeRetryScheduled then
+          self.resizeRetryScheduled = true
+          Private.C_Timer.After(0, function()
+            self.resizeRetryScheduled = nil
+            if self.needToResize then
+              self:Resize(true)
+            end
+          end)
+        end
+      end
+      if numVisible > 0 then
         self:Show()
         minX, maxX, minY, maxY = (minX or 0), (maxX or 0), (minY or 0), (maxY or 0)
 

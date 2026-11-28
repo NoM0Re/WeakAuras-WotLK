@@ -5,8 +5,6 @@ local AddonName = ...
 ---@class Private
 local Private = select(2, ...)
 
-local L = WeakAuras.L
-
 --- @class CircularProgressTextureBase
 Private.CircularProgressTextureBase = {}
 
@@ -21,16 +19,11 @@ Private.CircularProgressTextureBase = {}
 --- @field textures Texture[]
 --- @field angle1 number
 --- @field angle2 number
---- @field progress number
 --- @field offset number
 --- @field width number
 --- @field height number
 --- @field scalex number
 --- @field scaley number
---- @field clockwise boolean
---- @field coords TextureCoords[]
---- @field scrollframe ScrollFrame Backport-only: clips the moving wedge for the active quadrant.
---- @field wedge Texture Backport-only: old 3.3.5a spinner wedge replacing Retail vertex offsets.
 
 --- @class CircularProgressTextureOptions
 --- @field crop_x number
@@ -45,145 +38,280 @@ Private.CircularProgressTextureBase = {}
 --- @field height number
 --- @field offset number
 
-local function ApplyTransform(x, y, self, texRotation)
-  return Private.TextureCoords.TransformPoint(x, y, self.crop_x or 1, self.crop_y or 1, texRotation,
-                                              self.mirror_h, self.mirror_v, 0, 0)
+-- Fixed quadrants in clockwise order, starting at twelve o'clock.
+-- Each texture anchors its inner corner to the center. x/y are its lower-left UVs.
+local quadrants = {
+  { "BOTTOMLEFT", "TOPRIGHT", 0.5, 0.5 },
+  { "TOPLEFT", "BOTTOMRIGHT", 0.5, 1 },
+  { "TOPRIGHT", "BOTTOMLEFT", 0, 1 },
+  { "BOTTOMRIGHT", "TOPLEFT", 0, 0.5 },
+}
+
+local function CreateClip(parent)
+  local clip = CreateFrame("ScrollFrame", nil, parent)
+  local canvas = CreateFrame("Frame", nil, clip)
+  clip:SetScrollChild(canvas)
+  canvas:SetAllPoints(clip)
+  clip:Hide()
+  return clip, canvas
 end
 
-local function Transform(tx, x, y, angle, aspect) -- Translates texture to x, y and rotates around its center
-  local c, s = cos(angle), sin(angle)
-  y = y / aspect
-  local oy = 0.5 / aspect
-
-  local ULx, ULy = 0.5 + (x - 0.5) * c - (y - oy) * s, (oy + (y - oy) * c + (x - 0.5) * s) * aspect
-  local LLx, LLy = 0.5 + (x - 0.5) * c - (y + oy) * s, (oy + (y + oy) * c + (x - 0.5) * s) * aspect
-  local URx, URy = 0.5 + (x + 0.5) * c - (y - oy) * s, (oy + (y - oy) * c + (x + 0.5) * s) * aspect
-  local LRx, LRy = 0.5 + (x + 0.5) * c - (y + oy) * s, (oy + (y + oy) * c + (x + 0.5) * s) * aspect
-  tx:SetTexCoord(ULx, ULy, LLx, LLy, URx, URy, LRx, LRy)
+-- A 3.3.5a ScrollFrame composites its child in a single render pass. Keep the
+-- spinners together at the region's frame level, in background/foreground/overlay order.
+--- @class CircularProgressTextureGroup
+--- @field frame Frame
+--- @field clip ScrollFrame
+--- @field canvas Frame
+--- @field visibleCount number
+--- @type fun(frame: Frame): CircularProgressTextureGroup
+function Private.CircularProgressTextureBase.createGroup(frame)
+  local clip, canvas = CreateClip(frame)
+  clip:SetFrameLevel(frame:GetFrameLevel())
+  clip:SetAllPoints(frame)
+  return { frame = frame, clip = clip, canvas = canvas, visibleCount = 0 }
 end
 
-local function betweenAngles(low, high, needle1, needle2)
-  if (low <= needle1 and needle1 <= high
-    and low <= needle2 and needle2 <= high) then
-    return true
-  end
-
-  needle1 = needle1 + 360
-  needle2 = needle2 + 360
-  if (low <= needle1 and needle1 <= high
-    and low <= needle2 and needle2 <= high) then
-    return true
-  end
-  return false
-end
-
-local function animRotate(object, degrees, anchor, regionRotate, aspect)
-  if (not anchor) then
-    anchor = "CENTER"
-  end
-
-  if not aspect or aspect < 0.001 or aspect > 1000 then
-    object:Hide()
+local function SetClipShown(self, shown)
+  if self.clipShown == shown then
     return
   end
-
-  object.degrees = degrees
-  object.regionRotate = regionRotate
-  object.aspect = aspect
-
-  -- Something to rotate
-  -- Create AnimationGroup and rotation animation
-  if (not object.animationGroup) then
-    object.animationGroup = object:CreateAnimationGroup()
-    object.animationGroup:SetLooping("REPEAT")
+  self.clipShown = shown
+  local group = self.group
+  if shown then
+    if group then
+      group.visibleCount = group.visibleCount + 1
+      if group.visibleCount == 1 then group.clip:Show() end
+    end
+    self.clip:Show()
+  else
+    self.clip:Hide()
+    self.canvas:SetScript("OnUpdate", nil)
+    if group then
+      group.visibleCount = group.visibleCount - 1
+      if group.visibleCount == 0 then group.clip:Hide() end
+    end
   end
+end
 
-  object.animationGroup.rotate = object.animationGroup.rotate or object.animationGroup:CreateAnimation("rotation")
+-- Sample the original texture at the four final screen positions. Both rectangles
+-- and wedges are parallelograms, specified by their lower-left point and two edges.
+local function SetTexCoords(self, texture, x, y, rightX, rightY, upX, upY)
+  local transform = Private.TextureCoords.TransformPoint
+  local cropX, cropY = self.crop_x or 1, self.crop_y or 1
+  local rotation = (self.texRotation or 0) + (self.auraRotation or 0)
+  local mirrorH = self.mirror_h
+  if self.mirror then mirrorH = not mirrorH end
+  local mirrorV = self.mirror_v
+  local ulx, uly = transform(x + upX, y + upY, cropX, cropY, rotation, mirrorH, mirrorV)
+  local llx, lly = transform(x, y, cropX, cropY, rotation, mirrorH, mirrorV)
+  local urx, ury = transform(x + rightX + upX, y + rightY + upY, cropX, cropY, rotation, mirrorH, mirrorV)
+  local lrx, lry = transform(x + rightX, y + rightY, cropX, cropY, rotation, mirrorH, mirrorV)
+  texture:SetTexCoord(ulx, uly, llx, lly, urx, ury, lrx, lry)
+end
 
-  local rotate = object.animationGroup.rotate
-  rotate:SetOrigin(anchor, 0, 0)
-  rotate:SetDegrees(degrees)
-  rotate:SetDuration(0)
-  rotate:SetEndDelay(15) -- 2147483647
-  Transform(object, -0.5, -0.5, -degrees + regionRotate, aspect)
-  object.animationGroup:Play()
+local function CreateWedge(self)
+  local texture = self.canvas:CreateTexture(nil, self.layer)
+  Private.FixTextureDesaturation(texture)
+  texture:SetPoint("BOTTOMLEFT", self.canvas, "CENTER")
+  Private.SetTextureOrAtlas(texture, self.texturePath, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+  texture:SetDesaturated(self.desaturated or false)
+  if self.blendMode then texture:SetBlendMode(self.blendMode) end
+  if self.red then texture:SetVertexColor(self.red, self.green, self.blue, self.alpha) end
+  self.textures[#self.textures + 1] = texture
+
+  -- Build 12340 applies simultaneous animations in creation order. A zero
+  -- duration and a long end delay hold their final transforms on every tick.
+  local group = texture:CreateAnimationGroup()
+  group:SetLooping("REPEAT")
+  local tilt = group:CreateAnimation("Rotation")
+  local scale = group:CreateAnimation("Scale")
+  local rotate = group:CreateAnimation("Rotation")
+  for _, animation in ipairs({tilt, scale, rotate}) do
+    animation:SetOrder(1)
+    animation:SetOrigin("BOTTOMLEFT", 0, 0)
+    animation:SetDuration(0)
+    animation:SetEndDelay(1e9)
+  end
+  tilt:SetDegrees(45)
+  return { texture = texture, group = group, scale = scale, rotate = rotate }
+end
+
+-- Half-extent of a ray in the normalized rectangle. The physical direction
+-- changes with the aspect ratio, while the point on the source image stays fixed.
+local function RayToEdge(angle)
+  local x, y = Private.TextureCoords.AngleToCoord(angle)
+  return x - 0.5, 0.5 - y
+end
+
+local sqrt2 = math.sqrt(2)
+
+local function DrawWedge(self, index, angle1, angle2, width, height)
+  local wedge = self.wedges[index]
+  if not wedge then
+    wedge = CreateWedge(self)
+    self.wedges[index] = wedge
+  end
+  -- A timer usually moves only one boundary. Reuse a stationary partial quadrant.
+  if wedge.angle1 == angle1 and wedge.angle2 == angle2 and wedge.width == width and wedge.height == height
+    and wedge.group:IsPlaying() then
+    return
+  end
+  local ax, ay = RayToEdge(angle1)
+  local bx, by = RayToEdge(angle2)
+  local x1, y1 = width * ax, height * ay
+  local x2, y2 = width * bx, height * by
+  local halfAngle = math.atan2(y1 * x2 - x1 * y2, x1 * x2 + y1 * y2) * 0.5
+
+  -- Rotating a rectangle 45 degrees puts its two edges on opposite sides of
+  -- vertical. Scale their separation to the opening angle, then turn its
+  -- bisector onto the arc. Each edge reaches the viewport boundary on its ray.
+  local scaleX = sqrt2 * math.sin(halfAngle)
+  local scaleY = sqrt2 * math.cos(halfAngle)
+  -- Scale animations clamp each factor to 0.001. Shrink the base rectangle
+  -- by the same ratio for very narrow arcs so the transformed edges stay exact.
+  local baseScale = math.min(1, scaleX / 0.001)
+  if baseScale <= 0 then
+    wedge.group:Stop()
+    wedge.texture:Hide()
+    return
+  end
+  wedge.texture:Show()
+  wedge.texture:SetSize(math.sqrt(x2 * x2 + y2 * y2) * baseScale, math.sqrt(x1 * x1 + y1 * y1) * baseScale)
+  -- SetSize queues layout. Resolve the base vertices before this frame's animations.
+  wedge.texture:GetRect()
+  wedge.scale:SetScale(scaleX / baseScale, scaleY / baseScale)
+  wedge.rotate:SetRadians(-math.atan2(x1, y1) - halfAngle)
+  SetTexCoords(self, wedge.texture, 0.5, 0.5, bx, -by, ax, -ay)
+  wedge.angle1, wedge.angle2, wedge.width, wedge.height = angle1, angle2, width, height
+  if not wedge.group:IsPlaying() then wedge.group:Play() end
+end
+
+local function HideWedges(self, first)
+  for i = first, #self.wedges do
+    local wedge = self.wedges[i]
+    if wedge.group:IsPlaying() then wedge.group:Stop() end
+    wedge.texture:Hide()
+  end
+end
+
+-- Build 12340 runs the canvas OnUpdate immediately before it transforms its
+-- textures. Commit both quadrants and wedges here so a draw between slider
+-- updates cannot see new UVs on the previous pose or an unrotated rectangle.
+local function DrawArc(canvas)
+  canvas:SetScript("OnUpdate", nil)
+  local self = canvas.spinner
+  local startAngle, endAngle = self.drawStartAngle, self.drawEndAngle
+  for i, quadrant in ipairs(quadrants) do
+    local texture = self.textures[i]
+    if self.quadrantUVsDirty then
+      SetTexCoords(self, texture, quadrant[3], quadrant[4], 0.5, 0, 0, -0.5)
+    end
+    local edge = (i - 1) * 90
+    if edge < startAngle then edge = edge + 360 end
+    if edge + 90 <= endAngle then
+      texture:Show()
+    else
+      texture:Hide()
+    end
+  end
+  self.quadrantUVsDirty = false
+
+  local used = 0
+  if startAngle % 90 ~= 0 then
+    used = 1
+    local nextEdge = (math.floor(startAngle / 90) + 1) * 90
+    DrawWedge(self, used, startAngle, math.min(nextEdge, endAngle), self.clipWidth, self.clipHeight)
+  end
+  local lastEdge = math.floor(endAngle / 90) * 90
+  if lastEdge >= startAngle and lastEdge < endAngle then
+    used = used + 1
+    DrawWedge(self, used, lastEdge, endAngle, self.clipWidth, self.clipHeight)
+  end
+  HideWedges(self, used + 1)
+end
+
+local function InvalidateTexCoords(self)
+  self.quadrantUVsDirty = true
+  for _, wedge in ipairs(self.wedges) do
+    wedge.angle1 = nil
+  end
 end
 
 --- @class CircularProgressTextureInstance
 local funcs = {
   --- @type fun(self: CircularProgressTextureInstance, auraRotation: number)
-  SetAuraRotation = function (self, auraRotation)
+  SetAuraRotation = function(self, auraRotation)
     self.auraRotation = auraRotation or 0
+    InvalidateTexCoords(self)
     self:UpdateTextures()
   end,
   --- @type fun(self: CircularProgressTextureInstance, texture: number|string)
   SetTextureOrAtlas = function(self, texture)
-    for i = 1, 4 do
-      Private.SetTextureOrAtlas(self.textures[i], texture, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    self.texturePath = texture
+    for _, part in ipairs(self.textures) do
+      Private.SetTextureOrAtlas(part, texture, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     end
-    Private.SetTextureOrAtlas(self.wedge, texture, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
   end,
   --- @type fun(self: CircularProgressTextureInstance, desaturated: boolean)
-  SetDesaturated = function(self, desaturate)
-    for i = 1, 4 do
-      self.textures[i]:SetDesaturated(desaturate)
+  SetDesaturated = function(self, desaturated)
+    self.desaturated = desaturated
+    for _, part in ipairs(self.textures) do
+      part:SetDesaturated(desaturated)
     end
-    self.wedge:SetDesaturated(desaturate)
   end,
   --- @type fun(self: CircularProgressTextureInstance, blendMode: BlendMode)
   SetBlendMode = function(self, blendMode)
-    for i = 1, 4 do
-      self.textures[i]:SetBlendMode(blendMode)
+    self.blendMode = blendMode
+    for _, part in ipairs(self.textures) do
+      part:SetBlendMode(blendMode)
     end
-    self.wedge:SetBlendMode(blendMode)
   end,
   --- @type fun(self: CircularProgressTextureInstance)
   Show = function(self)
+    if self.visible then return end
     self.visible = true
-    for i = 1, 4 do
-      self.textures[i]:Show()
-    end
-    self.wedge:Show()
     self:UpdateTextures()
   end,
   --- @type fun(self: CircularProgressTextureInstance)
   Hide = function(self)
     self.visible = false
-    for i = 1, 4 do
-      self.textures[i]:Hide()
-    end
-    self.wedge:Hide()
+    SetClipShown(self, false)
   end,
   --- @type fun(self: CircularProgressTextureInstance, r: number, g: number, b: number, a: number)
-  SetColor = function (self, r, g, b, a)
-    for i = 1, 4 do
-      self.textures[i]:SetVertexColor(r, g, b, a)
+  SetColor = function(self, r, g, b, a)
+    self.red, self.green, self.blue, self.alpha = r, g, b, a
+    for _, part in ipairs(self.textures) do
+      part:SetVertexColor(r, g, b, a)
     end
-    self.wedge:SetVertexColor(r, g, b, a)
   end,
   --- @type fun(self: CircularProgressTextureInstance, crop_x: number)
   SetCropX = function(self, crop_x)
     self.crop_x = crop_x
+    InvalidateTexCoords(self)
     self:UpdateTextures()
   end,
   --- @type fun(self: CircularProgressTextureInstance, crop_y: number)
   SetCropY = function(self, crop_y)
     self.crop_y = crop_y
+    InvalidateTexCoords(self)
     self:UpdateTextures()
   end,
   --- @type fun(self: CircularProgressTextureInstance, texRotation: number)
   SetTexRotation = function(self, texRotation)
     self.texRotation = texRotation
+    InvalidateTexCoords(self)
     self:UpdateTextures()
   end,
   --- @type fun(self: CircularProgressTextureInstance, mirror_h: boolean, mirror_v: boolean)
   SetMirrorHV = function(self, mirror_h, mirror_v)
     self.mirror_h = mirror_h
     self.mirror_v = mirror_v
+    InvalidateTexCoords(self)
   end,
   --- @type fun(self: CircularProgressTextureInstance, mirror: boolean)
   SetMirror = function(self, mirror)
     self.mirror = mirror
+    InvalidateTexCoords(self)
     self:UpdateTextures()
   end,
   --- @type fun(self: CircularProgressTextureInstance, width: number)
@@ -198,205 +326,68 @@ local funcs = {
   SetScale = function(self, scalex, scaley)
     self.scalex, self.scaley = scalex, scaley
   end,
-  --- @type fun(self: CircularProgressTextureInstance, clockwise: boolean)
-  SetClockwise = function(self, clockwise)
-    self.clockwise = clockwise
-    self:UpdateTextures()
-  end,
   --- @type fun(self: CircularProgressTextureInstance)
   UpdateTextures = function(self)
-    if not self.visible then
-      return
-    end
-    local crop_x = self.crop_x or 1
-    local crop_y = self.crop_y or 1
-    local texRotation = (self.texRotation or 0) + (self.auraRotation or 0)
-    local mirror_h = self.mirror_h or false
-    if self.mirror then
-      mirror_h = not mirror_h
-    end
-    local mirror_v = self.mirror_v or false
+    if not self.visible then return end
 
-    local width = (self.width or 0) * (self.scalex or 1) + 2 * (self.offset or 0)
-    local height = (self.height or 0) * (self.scaley or 1) + 2 * (self.offset or 0)
-
-    if width <= 0.001 or height <= 0.001 then
-      for i = 1, 4 do
-        self.textures[i]:Hide()
+    local width = (self.width or 0) * (self.scalex or 1) + 2 * self.offset
+    local height = (self.height or 0) * (self.scaley or 1) + 2 * self.offset
+    local sweep = self.angle1 and self.angle2 and self.angle2 - self.angle1 or 0
+    -- A wrapped interval can end exactly one turn later, e.g. 360 -> 0.
+    if sweep < 0 then sweep = 360 - (-sweep % 360) end
+    if not (width > 0 and height > 0 and sweep > 0) then
+      SetClipShown(self, false)
+      if self.drawStartAngle then
+        self.drawStartAngle = nil
+        for i = 1, 4 do
+          self.textures[i]:Hide()
+        end
+        HideWedges(self, 1)
       end
-      self.scrollframe:Hide()
-      self.wedge:Hide()
       return
     end
 
-    local angle1 = self.angle1
-    local angle2 = self.angle2
-
-    if angle1 == nil or angle2 == nil then
-      return
+    if self.clipWidth ~= width or self.clipHeight ~= height then
+      self.clip:SetSize(width, height)
+      self.clipWidth, self.clipHeight = width, height
     end
-
-    -- WotLK backport: Retail splits the arc into up to three arbitrary
-    -- TextureCoords objects and relies on Texture:SetVertexOffset to deform
-    -- their geometry. That API does not exist on 3.3.5a, so the code path above
-    -- is kept intact until the render backend boundary and then redirected into
-    -- the old four-quadrant spinner + clipped wedge implementation.
-
-    if (angle1 == angle2) then
-      for i = 1, 4 do
-        self.textures[i]:Hide()
-      end
-      self.scrollframe:Hide()
-      self.wedge:Hide()
-      return
+    self.drawStartAngle = sweep >= 360 and 0 or self.angle1 % 360
+    self.drawEndAngle = self.drawStartAngle + math.min(360, sweep)
+    if not self.canvas:GetScript("OnUpdate") then
+      self.canvas:SetScript("OnUpdate", DrawArc)
     end
-
-    self.wedge:Show()
-
-    local clockwise = self.clockwise ~= false
-    local startAngle = angle1 % 360
-    local endAngle = angle2
-    if (endAngle <= startAngle) then
-      endAngle = endAngle + 360
-    end
-
-    local pAngle
-    if self.progress then
-      pAngle = (endAngle - startAngle) * self.progress + startAngle
-    else
-      pAngle = endAngle
-    end
-
-    for i = 1, 4 do
-      local quadrantAngle2 = clockwise and i * 90 or (5 - i) * 90
-      local quadrantAngle1 = quadrantAngle2 - 90
-
-      if betweenAngles(startAngle, pAngle, quadrantAngle1, quadrantAngle2) then
-        self.textures[i]:Show()
-      else
-        self.textures[i]:Hide()
-      end
-    end
-
-    -- Move scrollframe/wedge to the proper quadrant
-    local quadrant = floor(pAngle % 360 / 90) + 1
-    if not clockwise then
-      quadrant = 5 - quadrant
-    end
-    self.scrollframe:Hide()
-    self.scrollframe:SetAllPoints(self.textures[quadrant])
-    self.scrollframe:Show()
-
-    local ULx, ULy = ApplyTransform(0, 0, self, texRotation)
-    local LLx, LLy = ApplyTransform(0, 1, self, texRotation)
-    local URx, URy = ApplyTransform(1, 0, self, texRotation)
-    local LRx, LRy = ApplyTransform(1, 1, self, texRotation)
-
-    local Lx, Ly = ApplyTransform(0, 0.5, self, texRotation)
-    local Tx, Ty = ApplyTransform(0.5, 0, self, texRotation)
-    local Bx, By = ApplyTransform(0.5, 1, self, texRotation)
-    local Rx, Ry = ApplyTransform(1, 0.5, self, texRotation)
-    local Cx, Cy = ApplyTransform(0.5, 0.5, self, texRotation)
-
-    self.textures[1]:SetTexCoord(Tx, Ty, Cx, Cy, URx, URy, Rx, Ry)
-    self.textures[2]:SetTexCoord(Cx, Cy, Bx, By, Rx, Ry, LRx, LRy)
-    self.textures[3]:SetTexCoord(Lx, Ly, LLx, LLy, Cx, Cy, Bx, By)
-    self.textures[4]:SetTexCoord(ULx, ULy, Lx, Ly, Tx, Ty, Cx, Cy)
-
-    local scaleWedge = 1 / 1.4142 * math.max(crop_x, crop_y)
-    self.wedge:SetWidth(width * scaleWedge)
-    self.wedge:SetHeight(height * scaleWedge)
-    local degree = pAngle
-    if not clockwise then
-      degree = -degree + 90
-    end
-    animRotate(self.wedge, -degree, "BOTTOMRIGHT", texRotation, width / height)
+    SetClipShown(self, true)
   end,
-  --- @type fun(self: CircularProgressTextureInstance, angle1: number, angle2: number, progress: number?)
-  SetProgress = function (self, angle1, angle2, progress)
+  --- @type fun(self: CircularProgressTextureInstance, angle1: number, angle2: number)
+  SetProgress = function(self, angle1, angle2)
     self.angle1 = angle1
     self.angle2 = angle2
-    self.progress = progress
     self:UpdateTextures()
   end,
 }
 
---- @type fun(frame:Frame) : CircularProgressTextureInstance
-function Private.CircularProgressTextureBase.create(frame, layer, drawLayer)
-  local circularTexture = {}
-
-  circularTexture.textures = {}
-  circularTexture.coords = {}
-  circularTexture.offset = 0
-  circularTexture.visible = true
-  circularTexture.clockwise = true
-
-  -- WotLK backport: create the old four fixed quadrants plus a clipped wedge.
-  -- Upstream creates three full-frame textures and deforms them with vertex
-  -- offsets; those vertex offsets are the missing 3.3.5a API.
-  local scrollframe = CreateFrame("ScrollFrame", nil, frame)
-  scrollframe:SetPoint("BOTTOMLEFT", frame, "CENTER")
-  scrollframe:SetPoint("TOPRIGHT")
-  if drawLayer then
-    scrollframe:SetFrameLevel(frame:GetFrameLevel() + drawLayer)
+--- @type fun(frame: Frame, layer: DrawLayer, drawLayer: number, group: CircularProgressTextureGroup?): CircularProgressTextureInstance
+function Private.CircularProgressTextureBase.create(frame, layer, drawLayer, group)
+  local clip, canvas = CreateClip(group and group.canvas or frame)
+  clip:SetPoint("CENTER", frame, "CENTER")
+  if not group then clip:SetFrameLevel(frame:GetFrameLevel()) end
+  local circularTexture = {
+    clip = clip, canvas = canvas, group = group, layer = layer,
+    visible = true, clipShown = false, quadrantUVsDirty = true,
+    textures = {}, wedges = {}, offset = 0,
+  }
+  canvas.spinner = circularTexture
+  for i, quadrant in ipairs(quadrants) do
+    local texture = canvas:CreateTexture(nil, layer)
+    Private.FixTextureDesaturation(texture)
+    texture:SetPoint(quadrant[1], canvas, "CENTER")
+    texture:SetPoint(quadrant[2], canvas, quadrant[2])
+    texture:Hide()
+    circularTexture.textures[i] = texture
   end
-
-  local scrollchild = CreateFrame("Frame", nil, scrollframe)
-  scrollframe:SetScrollChild(scrollchild)
-  scrollchild:SetAllPoints(scrollframe)
-  if drawLayer then
-    scrollchild:SetFrameLevel(frame:GetFrameLevel() + drawLayer)
+  for name, func in pairs(funcs) do
+    circularTexture[name] = func
   end
-
-  local wedge = scrollchild:CreateTexture(nil, layer)
-  Private.FixTextureDesaturation(wedge)
-  wedge:SetPoint("BOTTOMRIGHT", frame, "CENTER")
-
-  -- Top Right
-  local trTexture = frame:CreateTexture(nil, layer)
-  Private.FixTextureDesaturation(trTexture)
-  trTexture:SetPoint("BOTTOMLEFT", frame, "CENTER")
-  trTexture:SetPoint("TOPRIGHT")
-  trTexture:SetTexCoord(0.5, 1, 0, 0.5)
-
-  -- Bottom Right
-  local brTexture = frame:CreateTexture(nil, layer)
-  Private.FixTextureDesaturation(brTexture)
-  brTexture:SetPoint("TOPLEFT", frame, "CENTER")
-  brTexture:SetPoint("BOTTOMRIGHT")
-  brTexture:SetTexCoord(0.5, 1, 0.5, 1)
-
-  -- Bottom Left
-  local blTexture = frame:CreateTexture(nil, layer)
-  Private.FixTextureDesaturation(blTexture)
-  blTexture:SetPoint("TOPRIGHT", frame, "CENTER")
-  blTexture:SetPoint("BOTTOMLEFT")
-  blTexture:SetTexCoord(0, 0.5, 0.5, 1)
-
-  -- Top Left
-  local tlTexture = frame:CreateTexture(nil, layer)
-  Private.FixTextureDesaturation(tlTexture)
-  tlTexture:SetPoint("BOTTOMRIGHT", frame, "CENTER")
-  tlTexture:SetPoint("TOPLEFT")
-  tlTexture:SetTexCoord(0, 0.5, 0, 0.5)
-
-  -- /4|1\ -- Clockwise texture arrangement
-  -- \3|2/ --
-  circularTexture.scrollframe = scrollframe
-  circularTexture.wedge = wedge
-  circularTexture.textures = {trTexture, brTexture, blTexture, tlTexture}
-
-  for i = 1, 4 do
-    circularTexture.coords[i] = Private.TextureCoords.create(circularTexture.textures[i])
-  end
-
-  for funcName, func in pairs(funcs) do
-    circularTexture[funcName] = func
-  end
-
-  circularTexture.parentFrame = frame
-
-  --- @cast circularTexture CircularProgressTextureInstance
   return circularTexture
 end
 
@@ -405,50 +396,26 @@ function Private.CircularProgressTextureBase.modify(circularTexture, options)
   circularTexture:SetTextureOrAtlas(options.texture)
   circularTexture:SetDesaturated(options.desaturated)
   circularTexture:SetBlendMode(options.blendMode)
-  circularTexture:SetAuraRotation(options.auraRotation)
+  circularTexture.auraRotation = options.auraRotation or 0
   circularTexture.crop_x = options.crop_x
   circularTexture.crop_y = options.crop_y
   circularTexture.mirror = options.mirror
   circularTexture.texRotation = options.texRotation
   circularTexture.width = options.width
   circularTexture.height = options.height
-  circularTexture.offset = options.offset
+  circularTexture.offset = options.offset or 0
   circularTexture.scalex = 1
   circularTexture.scaley = 1
   circularTexture.mirror_h = false
   circularTexture.mirror_v = false
-  local offset = options.offset
-  local frame = circularTexture.parentFrame
-  if offset > 0 then
-    circularTexture.textures[1]:ClearAllPoints()
-    circularTexture.textures[1]:SetPoint("BOTTOMLEFT", frame, "CENTER")
-    circularTexture.textures[1]:SetPoint("TOPRIGHT", frame, offset, offset)
-    circularTexture.textures[2]:ClearAllPoints()
-    circularTexture.textures[2]:SetPoint("TOPLEFT", frame, "CENTER")
-    circularTexture.textures[2]:SetPoint("BOTTOMRIGHT", frame, offset, -offset)
-    circularTexture.textures[3]:ClearAllPoints()
-    circularTexture.textures[3]:SetPoint("TOPRIGHT", frame, "CENTER")
-    circularTexture.textures[3]:SetPoint("BOTTOMLEFT", frame, -offset, -offset)
-    circularTexture.textures[4]:ClearAllPoints()
-    circularTexture.textures[4]:SetPoint("BOTTOMRIGHT", frame, "CENTER")
-    circularTexture.textures[4]:SetPoint("TOPLEFT", frame, -offset, offset)
-  else
-    circularTexture.textures[1]:ClearAllPoints()
-    circularTexture.textures[1]:SetPoint("BOTTOMLEFT", frame, "CENTER")
-    circularTexture.textures[1]:SetPoint("TOPRIGHT")
-    circularTexture.textures[2]:ClearAllPoints()
-    circularTexture.textures[2]:SetPoint("TOPLEFT", frame, "CENTER")
-    circularTexture.textures[2]:SetPoint("BOTTOMRIGHT")
-    circularTexture.textures[3]:ClearAllPoints()
-    circularTexture.textures[3]:SetPoint("TOPRIGHT", frame, "CENTER")
-    circularTexture.textures[3]:SetPoint("BOTTOMLEFT")
-    circularTexture.textures[4]:ClearAllPoints()
-    circularTexture.textures[4]:SetPoint("BOTTOMRIGHT", frame, "CENTER")
-    circularTexture.textures[4]:SetPoint("TOPLEFT")
+  InvalidateTexCoords(circularTexture)
+
+  local group = circularTexture.group
+  if group and circularTexture.layer == "BACKGROUND" then
+    local padding = math.max(0, circularTexture.offset)
+    group.clip:ClearAllPoints()
+    group.clip:SetPoint("TOPLEFT", group.frame, "TOPLEFT", -padding, padding)
+    group.clip:SetPoint("BOTTOMRIGHT", group.frame, "BOTTOMRIGHT", padding, -padding)
   end
-
-  circularTexture.wedge:ClearAllPoints()
-  circularTexture.wedge:SetPoint("BOTTOMRIGHT", frame, "CENTER")
-
   circularTexture:UpdateTextures()
 end

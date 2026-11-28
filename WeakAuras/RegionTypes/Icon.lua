@@ -191,24 +191,16 @@ local function AnchorSubRegion(self, subRegion, anchorType, anchorPoint, selfPoi
   end
 end
 
-local function cooldown_onUpdate(self, e)
-  if self._duration then
-    if self._delay then
-      if not self._paused then
-        self._delay = self._delay - e
-      end
-      self:_SetCooldown(GetTime(), self._duration)
-      if self._delay <= 0 then
-        self._delay = nil
-        if not self._paused then
-          self:SetScript("OnUpdate", nil)
-        end
-      end
-      return
-    end
-    if self._paused then
-      self:_SetCooldown(GetTime() - self._paused, self._duration)
-    end
+local function cooldown_onUpdate(self)
+  if self._duration == nil then
+    return
+  end
+
+  local now = GetTime()
+  local start = self._paused and now - self._paused or self._start
+  self:_SetCooldown(math.min(now, start), self._duration)
+  if not self._paused and start <= now then
+    self:SetScript("OnUpdate", nil)
   end
 end
 
@@ -222,27 +214,27 @@ end
 local function cooldown_resume(self)
   if self._paused then
     self._start = GetTime() - self._paused
+    self._paused = nil
+    cooldown_onUpdate(self)
   end
-  self._paused = nil
-  self:SetScript("OnUpdate", nil)
 end
 
-local function cooldown_setCooldown(self, start, duration, ...)
+local function cooldown_setCooldown(self, start, duration)
   if self._start == start and self._duration == duration then
     return
   end
   self._start = start
   self._duration = duration
-  local getTime = GetTime()
-  local delay = start - getTime
-  if delay > 0 then
-    self._delay = delay
-    self:SetScript("OnUpdate", cooldown_onUpdate)
-  end
+  local now = GetTime()
   if self._paused then
-    self._paused = getTime - self._start
+    self._paused = now - start
   end
-  return self._SetCooldown(self, math.min(getTime, start), duration, ...)
+  if self._paused or start > now then
+    self:SetScript("OnUpdate", cooldown_onUpdate)
+  else
+    self:SetScript("OnUpdate", nil)
+  end
+  return self:_SetCooldown(math.min(now, start), duration)
 end
 
 local function create(parent, data)
@@ -626,8 +618,8 @@ local function modify(parent, region, data)
     function region:PreShow()
       if (cooldown.duration and cooldown.duration > 0.01 and cooldown.duration ~= math.huge and cooldown.expirationTime and cooldown.expirationTime ~= math.huge) then
         cooldown:Show();
-        cooldown:SetCooldown(cooldown.expirationTime - cooldown.duration, cooldown.duration);
         cooldown:Resume()
+        cooldown:SetCooldown(cooldown.expirationTime - cooldown.duration, cooldown.duration);
       end
     end
 

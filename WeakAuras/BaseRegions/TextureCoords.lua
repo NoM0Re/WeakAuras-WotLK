@@ -69,7 +69,6 @@ local function TransformPoint(x, y, scalex, scaley, texRotation, mirror_h, mirro
   x = x * 1.4142
   y = y * 1.4142
 
-  -- Not yet supported for circular progress
   -- 3) Scale texture by user-defined amount
   x = x / scalex
   y = y / scaley
@@ -98,9 +97,7 @@ local function TransformPoint(x, y, scalex, scaley, texRotation, mirror_h, mirro
   return x, y
 end
 
--- Backport hook used by the WotLK circular spinner implementation. Upstream keeps
--- this local, but exposing it here lets the 4-texture spinner share the same
--- transform math without copying the function into another module.
+Private.TextureCoords.AngleToCoord = angleToCoord
 Private.TextureCoords.TransformPoint = TransformPoint
 
 
