@@ -1157,16 +1157,19 @@ Private.load_prototype = {
         return Private.glyph_types
       end,
       sorted = true,
-      sortOrder = Private.glyph_sorted or {},
+      sortOrder = function(trigger)
+        Private.InitializeGlyphs(trigger and trigger.glyph)
+        return Private.glyph_sorted or {}
+      end,
       test = "WeakAuras.IsGlyphActive(%s)",
-      events = {"GLYPH_ADDED", "GLYPH_REMOVED", "GLYPH_UPDATED", "USE_GLYPH"},
+      events = {"PLAYER_TALENT_UPDATE"},
     },
     {
       name = "spellknown",
       display = L["Spell Known"],
       type = "spell",
       test = "WeakAuras.IsSpellKnownForLoad(%s, %s)",
-      events = {"SPELLS_CHANGED", "UNIT_PET", "PLAYER_TALENT_UPDATE"},
+      events = {"SPELLS_CHANGED", "PLAYER_TALENT_UPDATE"},
       showExactOption = true
     },
     {
@@ -1174,7 +1177,7 @@ Private.load_prototype = {
       display = WeakAuras.newFeatureString .. L["|cFFFF0000Not|r Spell Known"],
       type = "spell",
       test = "not WeakAuras.IsSpellKnownForLoad(%s, %s)",
-      events = {"SPELLS_CHANGED", "UNIT_PET", "PLAYER_TALENT_UPDATE"},
+      events = {"SPELLS_CHANGED", "PLAYER_TALENT_UPDATE"},
       showExactOption = true
     },
     {
