@@ -22,14 +22,19 @@ local function ConstructImportExport(frame)
   group.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -63);
   group.frame:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -16, 46);
   group.frame:Hide();
-  group:SetLayout("flow");
+  group:PauseLayout()
 
-  local input = AceGUI:Create("MultiLineEditBox");
-  input:DisableButton(true)
-  -- input.frame:SetClipsChildren(true);
-  input:SetFullWidth(true)
-  input:SetFullHeight(true)
-  group:AddChild(input);
+  local importInput = AceGUI:Create("MultiLineEditBox")
+  importInput:DisableButton(true)
+  importInput:SetParent(group)
+  importInput.frame:SetAllPoints(group.content)
+  importInput.editBox:SetScript("OnEscapePressed", function() group:Close() end)
+
+  local exportInput = AceGUI:Create("MultiLineEditBox")
+  exportInput:DisableButton(true)
+  exportInput:SetParent(group)
+  exportInput.frame:SetAllPoints(group.content)
+  exportInput.editBox:SetScript("OnEscapePressed", function() group:Close() end)
 
   local close = CreateFrame("Button", nil, group.frame, "UIPanelButtonTemplate");
   close:SetScript("OnClick", function() group:Close() end);
@@ -39,6 +44,7 @@ local function ConstructImportExport(frame)
   close:SetWidth(100);
   close:SetText(L["Close"])
 
+  local displayStr
   function group.Open(self, mode, id)
     if(frame.window == "texture") then
       local texturepicker = OptionsPrivate.TexturePicker(frame, true)
@@ -60,49 +66,72 @@ local function ConstructImportExport(frame)
     frame:UpdateFrameVisible()
     if(mode == "export" or mode == "table") then
       OptionsPrivate.SetTitle(L["Exporting"])
+      importInput.frame:Hide()
+      exportInput.frame:Show()
       if(id) then
-        local displayStr;
         if(mode == "export") then
           displayStr = OptionsPrivate.Private.DisplayToString(id, true);
         elseif(mode == "table") then
           displayStr = OptionsPrivate.Private.DataToString(id, true);
         end
-        --input.editBox:SetMaxBytes(nil); Dragonflight doesn't accept nil
-        input.editBox:SetScript("OnEscapePressed", function()
-          group:Close();
+        exportInput.editBox:SetScript("OnTextChanged", function(self)
+          if displayStr then
+            self:SetText(displayStr);
+            self:HighlightText();
+          end
         end);
-        input.editBox:SetScript("OnTextChanged", function()
-          input:SetText(displayStr); input.editBox:HighlightText();
+        exportInput.editBox:SetScript("OnMouseUp", function(self)
+          self:HighlightText();
         end);
-        input.editBox:SetScript("OnMouseUp", function()
-          input.editBox:HighlightText();
-        end);
-        input:SetLabel(id.." - "..#displayStr);
-        input.button:Hide();
-        input:SetText(displayStr);
-        input.editBox:HighlightText();
-        input:SetFocus();
+        exportInput:SetLabel(id.." - "..#displayStr);
+        exportInput:SetText(displayStr);
+        exportInput.editBox:HighlightText();
+        exportInput:SetFocus();
       end
     elseif(mode == "import") then
       OptionsPrivate.SetTitle(L["Importing"])
-      input.editBox:SetScript("OnTextChanged", function(self)
+      exportInput.frame:Hide()
+      importInput.frame:Show()
+
+      local chunks, chars = {}, 0
+      importInput.editBox:SetScript("OnChar", function(self)
+        chars = chars + 1
+        if chars == 128 then
+          local cursor = self:GetCursorPosition()
+          chunks[#chunks + 1] = self:GetText():sub(1, cursor)
+          self:HighlightText(0, cursor)
+          chars = 0
+        end
+      end)
+      importInput.editBox:SetScript("OnTextChanged", function(self)
         local pasted = self:GetText()
+        if #chunks > 0 then
+          if chars == 0 then
+            chunks[#chunks] = nil
+          end
+          chunks[#chunks + 1] = pasted
+          pasted = table.concat(chunks)
+          chunks = {}
+          self:HighlightText()
+        end
+        chars = 0
         pasted = pasted:match("^%s*(.-)%s*$")
         if #pasted > 20 then
           WeakAuras.Import(pasted)
         end
       end)
-      input.editBox:SetText("");
-      input.editBox:SetScript("OnEscapePressed", function() group:Close(); end);
-      input.editBox:SetScript("OnMouseUp", nil);
-      input:SetLabel(L["Paste text below"]);
-      input:SetFocus();
+      importInput.editBox:SetText("");
+      importInput:SetLabel(L["Paste text below"]);
+      importInput:SetFocus();
     end
-    group:DoLayout()
   end
 
   function group.Close()
-    input:ClearFocus();
+    importInput:ClearFocus()
+    exportInput:ClearFocus()
+    displayStr = nil
+    importInput:SetText("")
+    exportInput:SetText("")
     frame.window = "default";
     frame:UpdateFrameVisible()
   end
