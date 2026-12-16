@@ -128,13 +128,13 @@ local function ConfigureModel(region, model, data)
   WeakAuras.SetModel(model, nil, data.model_fileId, data.modelIsUnit, data.modelDisplayInfo)
   -- model:SetPortraitZoom(data.portraitZoom and 1 or 0);
   -- model:ClearTransform()
-  model:SetPosition(data.model_x, data.model_y, data.model_z);
+  model:SetPosition(data.model_z, data.model_x, data.model_y);
   model:SetFacing(rad(region.rotation));
 
   model:SetScript("OnShow", function()
     WeakAuras.SetModel(model, nil, data.model_fileId, data.modelIsUnit, data.modelDisplayInfo)
     -- model:ClearTransform()
-    model:SetPosition(data.model_x, data.model_y, data.model_z);
+    model:SetPosition(data.model_z, data.model_x, data.model_y);
     model:SetFacing(rad(region.rotation));
   end)
 

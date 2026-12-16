@@ -60,7 +60,7 @@ local function PreShow(self)
   end
 
   -- self:ClearTransform()
-  self:SetPosition(data.model_x, data.model_y, data.model_z);
+  self:SetPosition(data.model_z, data.model_x, data.model_y);
   self:SetFacing(rad(data.rotation))
   self:SetAlpha(self.region.alpha)
 end
@@ -116,7 +116,7 @@ local function AcquireModel(region, data)
   end
 
   -- model:ClearTransform()
-  model:SetPosition(data.model_x, data.model_y, data.model_z);
+  model:SetPosition(data.model_z, data.model_x, data.model_y);
   model:SetFacing(rad(data.rotation))
   return model
 end

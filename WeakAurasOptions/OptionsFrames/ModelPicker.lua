@@ -204,7 +204,7 @@ local function ConstructModelPicker(frame)
     end
 
     -- self.model:ClearTransform();
-    self.model:SetPosition(self.selectedValues.model_x, self.selectedValues.model_y, self.selectedValues.model_z);
+    self.model:SetPosition(self.selectedValues.model_z, self.selectedValues.model_x, self.selectedValues.model_y);
     self.model:SetFacing(rad(self.selectedValues.rotation));
 
     for child in OptionsPrivate.Private.TraverseLeafsOrAura(self.baseObject) do
@@ -234,7 +234,7 @@ local function ConstructModelPicker(frame)
     self.selectedValues.rotation = GetAll(baseObject, path, "rotation", 0)
 
     -- self.model:ClearTransform();
-    self.model:SetPosition(self.selectedValues.model_x, self.selectedValues.model_y, self.selectedValues.model_z);
+    self.model:SetPosition(self.selectedValues.model_z, self.selectedValues.model_x, self.selectedValues.model_y);
     self.model:SetFacing(rad(self.selectedValues.rotation));
     modelPickerZ:SetValue(self.selectedValues.model_z);
     modelPickerZ.editbox:SetText(("%.2f"):format(self.selectedValues.model_z));
