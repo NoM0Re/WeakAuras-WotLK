@@ -111,15 +111,14 @@ local function modify(parent, region, data)
   local fontObject = region.fontObject
 
   local fontPath = SharedMedia:Fetch("font", data.font);
-  local fontSize = data.fontSize < 33 and data.fontSize or 33
   local outline = data.outline == "None" and "" or data.outline
-  text:SetFont(fontPath, fontSize, outline);
+  text:SetFont(fontPath, data.fontSize, outline);
   if not text:GetFont() and fontPath then -- workaround font not loading correctly
-    fontObject:SetFont(fontPath, fontSize, outline)
+    fontObject:SetFont(fontPath, data.fontSize, outline)
     text:SetFontObject(fontObject)
   end
   if not text:GetFont() then -- Font invalid, set the font but keep the setting
-    text:SetFont(STANDARD_TEXT_FONT, fontSize, outline);
+    text:SetFont(STANDARD_TEXT_FONT, data.fontSize, outline);
   end
 
   fontObject:SetJustifyH(data.justify);
@@ -149,6 +148,7 @@ local function modify(parent, region, data)
     region.tooltipFrame:EnableMouse(false);
   end
 
+  text:SetTextHeight(1)
   text:SetTextHeight(data.fontSize);
   fontObject:SetShadowColor(unpack(data.shadowColor))
   if data.outline == "OUTLINE|SLUG" then
@@ -377,7 +377,7 @@ local function modify(parent, region, data)
 
   function region:SetTextHeight(size)
     local fontPath = SharedMedia:Fetch("font", data.font);
-    region.text:SetFont(fontPath, size < 33 and size or 33, data.outline == "None" and "" or data.outline);
+    region.text:SetFont(fontPath, size, outline);
     region.text:SetTextHeight(size)
   end
 

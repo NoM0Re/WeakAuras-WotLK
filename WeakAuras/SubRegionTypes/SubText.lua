@@ -152,21 +152,21 @@ local function modify(parent, region, parentData, data, first)
   local fontObject = region.fontObject
 
   local fontPath = SharedMedia:Fetch("font", data.text_font);
-  local fontSize = data.text_fontSize < 33 and data.text_fontSize or 33
   local fontType = data.text_fontType == "None" and "" or data.text_fontType
-  text:SetFont(fontPath, fontSize, fontType);
+  text:SetFont(fontPath, data.text_fontSize, fontType);
   if not text:GetFont() and fontPath then -- workaround font not loading correctly
-    fontObject:SetFont(fontPath, fontSize, fontType)
+    fontObject:SetFont(fontPath, data.text_fontSize, fontType)
     text:SetFontObject(fontObject)
   end
   if not text:GetFont() then -- Font invalid, set the font but keep the setting
-    text:SetFont(STANDARD_TEXT_FONT, fontSize, fontType);
+    text:SetFont(STANDARD_TEXT_FONT, data.text_fontSize, fontType);
   end
   if text:GetFont() then
     text:SetText("") -- SetJustifyH is broken unless the text changes
     text:SetText(WeakAuras.ReplaceRaidMarkerSymbols(data.text_text));
   end
 
+  text:SetTextHeight(1)
   text:SetTextHeight(data.text_fontSize);
 
   fontObject:SetShadowColor(unpack(data.text_shadowColor))
@@ -364,9 +364,9 @@ local function modify(parent, region, parentData, data, first)
   function region:SetTextHeight(size)
     local fontPath = SharedMedia:Fetch("font", data.text_font);
     if not text:GetFont() then -- Font invalid, set the font but keep the setting
-      text:SetFont(STANDARD_TEXT_FONT, size < 33 and size or 33, data.text_fontType);
+      text:SetFont(STANDARD_TEXT_FONT, size, fontType);
     else
-      region.text:SetFont(fontPath, size < 33 and size or 33, data.text_fontType);
+      region.text:SetFont(fontPath, size, fontType);
     end
     region.text:SetTextHeight(size)
     region:Anchor();
