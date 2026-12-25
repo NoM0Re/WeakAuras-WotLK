@@ -443,6 +443,31 @@ function Private.FixTextureDesaturation(texture)
 end
 
 do
+  local fontLimit = UIParent:CreateFontString(nil, "ARTWORK")
+  fontLimit:Hide()
+  fontLimit:SetFont(STANDARD_TEXT_FONT, 128)
+  fontLimit:SetText("M")
+
+  local fontSample = UIParent:CreateFontString(nil, "ARTWORK")
+  fontSample:Hide()
+
+  function Private.SetTextHeight(text, size)
+    local scale = text:GetParent():GetEffectiveScale() / UIParent:GetEffectiveScale()
+    if size * scale > fontLimit:GetStringHeight() then
+      text:SetTextHeight(1)
+      text.hasScaledFont = true
+    elseif text.hasScaledFont then
+      local font, _, flags = text:GetFont()
+      if font and fontSample:SetFont(font, size * scale, flags) then
+        fontSample:SetText("M")
+        size = fontSample:GetStringHeight() / scale
+      end
+    end
+    text:SetTextHeight(size)
+  end
+end
+
+do
   local exports = {
     noop = noop,
     Mixin = Mixin,

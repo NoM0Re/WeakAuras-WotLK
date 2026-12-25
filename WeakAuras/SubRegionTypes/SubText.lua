@@ -166,8 +166,7 @@ local function modify(parent, region, parentData, data, first)
     text:SetText(WeakAuras.ReplaceRaidMarkerSymbols(data.text_text));
   end
 
-  text:SetTextHeight(1)
-  text:SetTextHeight(data.text_fontSize);
+  Private.SetTextHeight(text, data.text_fontSize)
 
   fontObject:SetShadowColor(unpack(data.text_shadowColor))
   if data.text_fontType == "OUTLINE|SLUG" then
@@ -368,7 +367,7 @@ local function modify(parent, region, parentData, data, first)
     else
       region.text:SetFont(fontPath, size, fontType);
     end
-    region.text:SetTextHeight(size)
+    Private.SetTextHeight(region.text, size)
     region:Anchor();
   end
 

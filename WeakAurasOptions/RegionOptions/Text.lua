@@ -512,7 +512,6 @@ local function modifyThumbnail(parent, borderframe, data, fullModify, size)
   if not text:GetFont() then -- Font invalid, set the font but keep the setting
     fontObject:SetFont(STANDARD_TEXT_FONT, data.fontSize, data.outline and "OUTLINE" or "");
   end
-  text:SetTextHeight(1)
   text:SetTextHeight(data.fontSize);
   text:SetText(data.displayText);
   text:SetTextColor(data.color[1], data.color[2], data.color[3], data.color[4]);

@@ -148,8 +148,7 @@ local function modify(parent, region, data)
     region.tooltipFrame:EnableMouse(false);
   end
 
-  text:SetTextHeight(1)
-  text:SetTextHeight(data.fontSize);
+  Private.SetTextHeight(text, data.fontSize)
   fontObject:SetShadowColor(unpack(data.shadowColor))
   if data.outline == "OUTLINE|SLUG" then
     fontObject:SetShadowOffset(0, 0)
@@ -378,7 +377,7 @@ local function modify(parent, region, data)
   function region:SetTextHeight(size)
     local fontPath = SharedMedia:Fetch("font", data.font);
     region.text:SetFont(fontPath, size, outline);
-    region.text:SetTextHeight(size)
+    Private.SetTextHeight(region.text, size)
   end
 
   function region:ChangeText(msg)
